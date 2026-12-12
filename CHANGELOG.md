@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- The extension no longer carries the code of other languages; what it does did not change.
+
 ## 0.1.11
 
 - Removed the upper bound from the supported Loog version range; the extension itself did not change.
