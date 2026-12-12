@@ -133,3 +133,18 @@ Official publication adds authenticated, platform-specific AOT compiled with
 Wasmtime 50.0.1. An AOT-capable Loog host loads matching signed code without local
 compilation. Older hosts and incompatible/missing AOT use the retained WASM.
 The regular build archive is unsigned input to the trusted publication stage.
+
+## CI and releases
+
+`.github/workflows/ci.yml` runs on every push and pull request: the Rust and Python
+tests and one package build against the Loog checkout pinned in `loog-source.toml`.
+
+Releasing: raise `version` in `manifest.json`, update `CHANGELOG.md`, and push a tag
+`vX.Y.Z` with that version. `.github/workflows/release.yml` then builds the packages
+for every platform, publishes them as a GitHub release, and opens a pull request on
+the registry (`lius-new/loog-extensions`) that lists the version in
+`entries/loog.lsp.rust-analyzer.json`. The registry checks the pull request; the
+version is listed once it is merged. The workflow needs the repository secret
+`REGISTRY_TOKEN`, a fine-grained token with Contents and Pull requests write access
+to the registry (or to your fork of it). `node scripts/register.mjs` writes the entry
+and can be run by hand.

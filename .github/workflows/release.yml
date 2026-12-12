@@ -1,0 +1,134 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (X.Y.Z is the version in manifest.json) builds the packages for
+# every platform, publishes them as a GitHub release, and opens a pull request that
+# lists the version in the registry's entry for this extension. The registry checks
+# the pull request and lists the version once it is merged.
+#
+# Needs the secret REGISTRY_TOKEN: a token that can open pull requests on the registry
+# repository (a fine-grained token with Contents and Pull requests write access to it,
+# or to a fork of it).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: lius-new/loog-extensions
+
+jobs:
+  build:
+    name: Build packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The tag is the version
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not v$version, the version in manifest.json"
+            exit 1
+          fi
+      - name: Read the Loog pin
+        id: loog
+        run: |
+          echo "repository=$(sed -n 's/^repository = "\(.*\)"/\1/p' loog-source.toml)" >> "$GITHUB_OUTPUT"
+          echo "revision=$(sed -n 's/^revision = "\(.*\)"/\1/p' loog-source.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.loog.outputs.repository }}
+          ref: ${{ steps.loog.outputs.revision }}
+          path: .work/loog-sdk
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Rust tests
+        run: node scripts/test.mjs
+      - name: Build the packages
+        run: node scripts/build.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*.loogext
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.loogext --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+
+  register:
+    name: Register in the registry
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Open the registration pull request
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::The secret REGISTRY_TOKEN is not set; the release exists but is not registered."
+            exit 1
+          fi
+          id=$(node -p "require('./manifest.json').id")
+          version=$(node -p "require('./manifest.json').version")
+          branch="register/$id-$version"
+          gh repo clone "$REGISTRY" registry -- --depth 1
+          cd registry
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          node ../scripts/register.mjs --entry "entries/$id.json" --tag "$GITHUB_REF_NAME" \
+            --repository "$GITHUB_REPOSITORY" --owner "$GITHUB_REPOSITORY_OWNER" --dist ../dist
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "$id $version is already listed."
+            exit 0
+          fi
+          git add "entries/$id.json"
+          git commit -m "Register $id $version" -m "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+          # Push to the registry itself when the token may, otherwise to the token owner's fork.
+          if [[ "$(gh api "repos/$REGISTRY" --jq .permissions.push)" == "true" ]]; then
+            git push --force origin "$branch"
+            head="$branch"
+          else
+            gh repo fork "$REGISTRY" --clone=false
+            login=$(gh api user --jq .login)
+            git push --force "https://x-access-token:$GH_TOKEN@github.com/$login/${REGISTRY#*/}.git" "$branch"
+            head="$login:$branch"
+          fi
+          if [[ -z "$(gh pr list --repo "$REGISTRY" --head "$branch" --json number --jq '.[]')" ]]; then
+            gh pr create --repo "$REGISTRY" --head "$head" --base main \
+              --title "Register $id $version" \
+              --body "Lists $id $version from https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME."
+          fi

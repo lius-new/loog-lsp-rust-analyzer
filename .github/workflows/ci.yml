@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The Loog checkout this extension builds against, pinned in loog-source.toml.
+      - name: Read the Loog pin
+        id: loog
+        run: |
+          echo "repository=$(sed -n 's/^repository = "\(.*\)"/\1/p' loog-source.toml)" >> "$GITHUB_OUTPUT"
+          echo "revision=$(sed -n 's/^revision = "\(.*\)"/\1/p' loog-source.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.loog.outputs.repository }}
+          ref: ${{ steps.loog.outputs.revision }}
+          path: .work/loog-sdk
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            componentize/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'componentize/Cargo.lock', 'loog-source.toml') }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Release script tests
+        run: node --test scripts/register.test.mjs
+      - name: Python tests
+        run: python3 environment_tools_test.py
+      - name: Rust tests
+        run: node scripts/test.mjs
+      # One platform is enough to prove the package builds; the client is the same for all.
+      - name: Build a package
+        run: node scripts/build.mjs linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux-x86_64
+          path: dist/*.loogext
+          retention-days: 7
