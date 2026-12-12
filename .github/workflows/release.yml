@@ -118,13 +118,15 @@ jobs:
           git add "entries/$id.json"
           git commit -m "Register $id $version" -m "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
           # Push to the registry itself when the token may, otherwise to the token owner's fork.
+          # (git has no credential helper here, so the token goes in the address.)
+          push() { git push --force "https://x-access-token:$GH_TOKEN@github.com/$1.git" "$branch"; }
           if [[ "$(gh api "repos/$REGISTRY" --jq .permissions.push)" == "true" ]]; then
-            git push --force origin "$branch"
+            push "$REGISTRY"
             head="$branch"
           else
             gh repo fork "$REGISTRY" --clone=false
             login=$(gh api user --jq .login)
-            git push --force "https://x-access-token:$GH_TOKEN@github.com/$login/${REGISTRY#*/}.git" "$branch"
+            push "$login/${REGISTRY#*/}"
             head="$login:$branch"
           fi
           if [[ -z "$(gh pr list --repo "$REGISTRY" --head "$branch" --json number --jq '.[]')" ]]; then
