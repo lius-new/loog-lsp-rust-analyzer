@@ -75,7 +75,7 @@ pub fn list_roots() -> Vec<RootRef> {
     state(|s| s.roots.clone())
 }
 pub fn read_file(root: u64, path: &str, _: u32) -> Result<FileContent, HostError> {
-    if path == "go.mod" || state(|s| s.files.contains(&(root, path.to_owned()))) {
+    if path == "sample.mod" || state(|s| s.files.contains(&(root, path.to_owned()))) {
         Ok(FileContent {
             text: String::new(),
             truncated: false,

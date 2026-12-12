@@ -78,6 +78,32 @@ fn main() {
         config["outermost"].as_bool().expect("outermost"),
         config["fileFallback"].as_bool().expect("fileFallback"),
     );
+    // Language ids this server expects where they differ from Loog's language names.
+    let option = |entry: &serde_json::Value, key: &str| match entry[key].as_str() {
+        Some(text) => format!("Some({text:?})"),
+        None => "None".to_owned(),
+    };
+    let ids = config["languageIds"]
+        .as_array()
+        .map(|entries| {
+            entries
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "config::LanguageId {{language: {:?}, variant: {}, suffix: {}, id: {:?}}}",
+                        entry["language"].as_str().expect("languageIds language"),
+                        option(entry, "variant"),
+                        option(entry, "suffix"),
+                        entry["id"].as_str().expect("languageIds id"),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default();
+    generated.push_str(&format!(
+        "pub(crate) const LANGUAGE_IDS: &[config::LanguageId] = &[{ids}];\n"
+    ));
     generated.push_str(&format!(
         "pub const ENVIRONMENT_TOOLS: Option<&str> = {};\n",
         environment_tools(&crate_dir, id)

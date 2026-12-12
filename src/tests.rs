@@ -17,8 +17,8 @@ fn doc(id: u64, path: &str, text: &str) -> DocumentRef {
         document: id,
         lifecycle: 1,
         path: path.into(),
-        language: "go".into(),
-        variant: Some("go".into()),
+        language: "sample".into(),
+        variant: Some("sample".into()),
         version: 0,
     };
     state(|s| {
@@ -32,13 +32,13 @@ fn setup() -> (Client, u64) {
         s.roots = vec![root(1, "C:/project")];
     });
     let mut c = Client {
-        config: crate::config::GOPLS,
+        config: crate::config::TEST,
         ..Default::default()
     };
     let reference = doc(
         1,
-        "C:/project/main.go",
-        "package main\nfunc add(a int,b int) int {return a+b}\nfunc main(){add(1,2)}\n",
+        "C:/project/main.sample",
+        "samples main\nadd: the first one plus the second one\nmain: add one and two\n",
     );
     c.message(Inbound::DocumentOpened(reference)).unwrap();
     let process = state(|s| s.spawned[0].0);
@@ -56,7 +56,7 @@ fn caps() -> Value {
     for kind in KINDS {
         for field in fields(kind) {
             if caps[*field].is_null() {
-                caps[*field] = json!({"resolveProvider":true,"prepareProvider":true,"commands":["gopls.test"],"triggerCharacters":["."]});
+                caps[*field] = json!({"resolveProvider":true,"prepareProvider":true,"commands":["server.test"],"triggerCharacters":["."]});
             }
         }
     }
@@ -124,7 +124,7 @@ fn ask(c: &mut Client, process: u64, kind: ProviderKind, method: &str, answer: V
 #[test]
 fn provider_surface_preserves_all_declared_features_and_typed_results() {
     let (mut c, p) = setup();
-    let location = json!({"uri":"file:///C:/project/main.go","range":span()});
+    let location = json!({"uri":"file:///C:/project/main.sample","range":span()});
     ask(
         &mut c,
         p,
@@ -193,7 +193,7 @@ fn provider_surface_preserves_all_declared_features_and_typed_results() {
         p,
         ProviderKind::Rename,
         "textDocument/rename",
-        json!({"documentChanges":[{"textDocument":{"uri":"file:///C:/project/main.go","version":1},"edits":[{"range":span(),"newText":"module"}]}]}),
+        json!({"documentChanges":[{"textDocument":{"uri":"file:///C:/project/main.sample","version":1},"edits":[{"range":span(),"newText":"module"}]}]}),
     );
     ask(
         &mut c,
@@ -221,21 +221,21 @@ fn provider_surface_preserves_all_declared_features_and_typed_results() {
         p,
         ProviderKind::CodeActions,
         "textDocument/codeAction",
-        json!([{"title":"fix","edit":{"changes":{"file:///C:/project/main.go":[{"range":span(),"newText":"package"}]}}}]),
+        json!([{"title":"fix","edit":{"changes":{"file:///C:/project/main.sample":[{"range":span(),"newText":"package"}]}}}]),
     );
     ask(
         &mut c,
         p,
         ProviderKind::CodeLens,
         "textDocument/codeLens",
-        json!([{"range":span(),"command":{"command":"gopls.test","title":"Run","arguments":[]}}]),
+        json!([{"range":span(),"command":{"command":"server.test","title":"Run","arguments":[]}}]),
     );
     ask(
         &mut c,
         p,
         ProviderKind::CallHierarchy,
         "textDocument/prepareCallHierarchy",
-        json!([{"name":"main","kind":12,"uri":"file:///C:/project/main.go","range":span(),"selectionRange":span()}]),
+        json!([{"name":"main","kind":12,"uri":"file:///C:/project/main.sample","range":span(),"selectionRange":span()}]),
     );
     ask(
         &mut c,
@@ -277,7 +277,7 @@ fn completion_filtering_keeps_original_resolve_indices_defaults_and_commands() {
         &mut c,
         p,
         sent("textDocument/completion")["id"].clone(),
-        json!({"items":[{"label":"alpha"},{"label":"beta","command":{"command":"gopls.test","arguments":[1]}}],"itemDefaults":{"data":{"key":42},"insertTextFormat":2,"editRange":span()}}),
+        json!({"items":[{"label":"alpha"},{"label":"beta","command":{"command":"server.test","arguments":[1]}}],"itemDefaults":{"data":{"key":42},"insertTextFormat":2,"editRange":span()}}),
     );
     let item = state(|s| match s.answers.pop().unwrap() {
         Answer::Completions(_, items, incomplete) => {
@@ -312,7 +312,7 @@ fn unicode_coordinates_incremental_sync_and_stale_diagnostics() {
     state(|s| {
         let (doc, text) = s.documents.get_mut(&1).unwrap();
         doc.version = 1;
-        *text = "package 中😀\r\n".into();
+        *text = "samples 中😀\r\n".into();
     });
     c.message(Inbound::DocumentChanged(DocumentChange {
         document: 1,
@@ -330,7 +330,7 @@ fn unicode_coordinates_incremental_sync_and_stale_diagnostics() {
         p,
         1,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/main.go","version":version-1,"diagnostics":[{"range":span(),"message":"old"}]}),
+        json!({"uri":"file:///C:/project/main.sample","version":version-1,"diagnostics":[{"range":span(),"message":"old"}]}),
     );
     assert!(state(|s| s.diagnostics.is_empty()));
     server(
@@ -338,7 +338,7 @@ fn unicode_coordinates_incremental_sync_and_stale_diagnostics() {
         p,
         2,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/main.go","version":version,"diagnostics":[{"range":span(),"message":"new"}]}),
+        json!({"uri":"file:///C:/project/main.sample","version":version,"diagnostics":[{"range":span(),"message":"new"}]}),
     );
     assert_eq!(state(|s| s.diagnostics.len()), 1);
     for unit in [ColumnUnit::Utf8, ColumnUnit::Utf16] {
@@ -365,8 +365,8 @@ fn pulls_and_combines_each_matching_diagnostic_source() {
         json!({"registrations":[
             {"id":"syntax","method":"textDocument/diagnostic","registerOptions":{"identifier":"syntax"}},
             {"id":"syntax-extra","method":"textDocument/diagnostic","registerOptions":{"identifier":"syntax-extra"}},
-            {"id":"types","method":"textDocument/diagnostic","registerOptions":{"identifier":"types","documentSelector":[{"language":"go"}]}},
-            {"id":"other","method":"textDocument/diagnostic","registerOptions":{"identifier":"other","documentSelector":[{"language":"rust"}]}}
+            {"id":"types","method":"textDocument/diagnostic","registerOptions":{"identifier":"types","documentSelector":[{"language":"sample"}]}},
+            {"id":"other","method":"textDocument/diagnostic","registerOptions":{"identifier":"other","documentSelector":[{"language":"other"}]}}
         ]}),
     );
     c.message(Inbound::ProviderRequest(request(
@@ -427,10 +427,10 @@ fn dynamic_registration_waits_for_watches_and_rolls_back_failures() {
         100,
         "client/registerCapability",
         json!({"registrations":[{"id":"watch","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[
-            {"globPattern":{"baseUri":"file:/C:/project","pattern":"**/*.go"},"kind":1},
+            {"globPattern":{"baseUri":"file:/C:/project","pattern":"**/*.sample"},"kind":1},
             {"globPattern":{"baseUri":"file:/C:/toolchain","pattern":"settings.xml"}},
             {"globPattern":"C:/toolchain/config/*.xml"}
-        ]}},{"id":"completion","method":"textDocument/completion","registerOptions":{"triggerCharacters":["@"],"documentSelector":[{"language":"go","pattern":"**/*.go"}]}}]}),
+        ]}},{"id":"completion","method":"textDocument/completion","registerOptions":{"triggerCharacters":["@"],"documentSelector":[{"language":"sample","pattern":"**/*.sample"}]}}]}),
     );
     let watch = state(|s| {
         assert_eq!(s.watches.len(), 1);
@@ -468,7 +468,7 @@ fn dynamic_registration_waits_for_watches_and_rolls_back_failures() {
         watch,
         root: 1,
         changes: vec![FileChange {
-            path: "main.go".into(),
+            path: "main.sample".into(),
             kind: FileChangeKind::Change,
         }],
     }))
@@ -481,7 +481,7 @@ fn dynamic_registration_waits_for_watches_and_rolls_back_failures() {
         watch,
         root: 1,
         changes: vec![FileChange {
-            path: "main.go".into(),
+            path: "main.sample".into(),
             kind: FileChangeKind::Create,
         }],
     }))
@@ -509,7 +509,7 @@ fn dynamic_registration_waits_for_watches_and_rolls_back_failures() {
 fn commands_wait_for_native_edit_receipts_and_preserve_origin() {
     let (mut c, p) = setup();
     let mut command = request(ProviderKind::ExecuteCommand, 90);
-    command.context.as_mut().unwrap().name = Some("gopls.test".into());
+    command.context.as_mut().unwrap().name = Some("server.test".into());
     command.context.as_mut().unwrap().data =
         Some(json!([{"$loogSession":"1:","arguments":[42]}]).to_string());
     c.provide(command).unwrap();
@@ -520,7 +520,7 @@ fn commands_wait_for_native_edit_receipts_and_preserve_origin() {
         p,
         400,
         "workspace/applyEdit",
-        json!({"edit":{"documentChanges":[{"textDocument":{"uri":"file:///C:/project/main.go","version":1},"edits":[{"range":span(),"newText":"module"}]}]}}),
+        json!({"edit":{"documentChanges":[{"textDocument":{"uri":"file:///C:/project/main.sample","version":1},"edits":[{"range":span(),"newText":"module"}]}]}}),
     );
     let operation = state(|s| s.operations.last().unwrap().0);
     response(&mut c, p, rpc["id"].clone(), Value::Null);
@@ -580,7 +580,7 @@ fn cancellation_retries_backpressure_and_timeout_are_bounded() {
 fn roots_settings_idle_and_crash_recovery_keep_sessions_independent() {
     let (mut c, p) = setup();
     state(|s| s.roots.push(root(2, "C:/second")));
-    let second = doc(2, "C:/second/main.go", "package second\n");
+    let second = doc(2, "C:/second/main.sample", "samples second\n");
     c.message(Inbound::DocumentOpened(second)).unwrap();
     let p2 = state(|s| s.spawned.last().unwrap().0);
     let initialize = sent("initialize");
@@ -645,17 +645,17 @@ fn save_uses_captured_text_and_temporary_formatting_does_not_poison_queries() {
         sent("textDocument/didSave")["params"]["text"]
             .as_str()
             .unwrap()
-            .starts_with("package main")
+            .starts_with("samples main")
     );
     let mut formatting = request(ProviderKind::Formatting, 1);
     let temp = state(|s| {
         let snapshot = s.snapshots.get_mut(&formatting.snapshot).unwrap();
-        snapshot.1 = "package temp\n".into();
+        snapshot.1 = "samples temp\n".into();
         snapshot.1.len() as u64
     });
     formatting.length = temp;
     c.provide(formatting).unwrap();
-    assert_eq!(c.documents[&1].text.value.as_ref(), "package temp\n");
+    assert_eq!(c.documents[&1].text.value.as_ref(), "samples temp\n");
     response(
         &mut c,
         p,
@@ -663,7 +663,7 @@ fn save_uses_captured_text_and_temporary_formatting_does_not_poison_queries() {
         json!([]),
     );
     c.provide(request(ProviderKind::Hover, 2)).unwrap();
-    assert!(c.documents[&1].text.value.starts_with("package main"));
+    assert!(c.documents[&1].text.value.starts_with("samples main"));
     response(
         &mut c,
         p,
@@ -676,30 +676,30 @@ fn save_uses_captured_text_and_temporary_formatting_does_not_poison_queries() {
 #[test]
 fn paths_selectors_and_semantic_delta_validate_boundaries() {
     for path in [
-        "C:\\中 x\\😀.go",
-        "\\\\?\\C:\\project\\main.go",
-        "//server/share/a b.go",
-        "/CaseSensitive/main.go",
+        "C:\\中 x\\😀.sample",
+        "\\\\?\\C:\\project\\main.sample",
+        "//server/share/a b.sample",
+        "/CaseSensitive/main.sample",
     ] {
         assert_eq!(key(&crate::protocol::path(&uri(path)).unwrap()), key(path));
     }
-    assert!(!inside("/foo/project2/a.go", "/foo/project"));
-    assert!(!inside("/case/a.go", "/Case"));
-    assert!(inside("C:/PROJECT/a.go", "c:/project"));
-    assert!(inside("C:/a.go", "C:/"));
+    assert!(!inside("/foo/project2/a.sample", "/foo/project"));
+    assert!(!inside("/case/a.sample", "/Case"));
+    assert!(inside("C:/PROJECT/a.sample", "c:/project"));
+    assert!(inside("C:/a.sample", "C:/"));
     let reference = DocumentRef {
         document: 1,
         lifecycle: 1,
-        path: "C:/project/main.go".into(),
-        language: "go".into(),
+        path: "C:/project/main.sample".into(),
+        language: "sample".into(),
         variant: None,
         version: 0,
     };
     assert!(selector(
-        &json!([{"language":"go","pattern":"**/*.go"}]),
+        &json!([{"language":"sample","pattern":"**/*.sample"}]),
         &reference
     ));
-    assert!(!selector(&json!([{"language":"rust"}]), &reference));
+    assert!(!selector(&json!([{"language":"other"}]), &reference));
     assert!(
         results::semantic_delta(
             &[0, 0, 1, 0, 0],
@@ -761,7 +761,7 @@ fn repeated_large_document_queries_reuse_the_immutable_capture() {
 fn workspace_symbols_wait_for_an_initializing_second_root_and_merge_both() {
     let (mut c, p) = setup();
     state(|s| s.roots.push(root(2, "C:/second")));
-    let reference = doc(2, "C:/second/main.go", "package second\n");
+    let reference = doc(2, "C:/second/main.sample", "samples second\n");
     c.message(Inbound::DocumentOpened(reference)).unwrap();
     let second = state(|s| s.spawned.last().unwrap().0);
     let initialize = sent("initialize");
@@ -772,7 +772,7 @@ fn workspace_symbols_wait_for_an_initializing_second_root_and_merge_both() {
         &mut c,
         p,
         first["id"].clone(),
-        json!([{"name":"one","kind":12,"location":{"uri":"file:///C:/project/main.go","range":span()}}]),
+        json!([{"name":"one","kind":12,"location":{"uri":"file:///C:/project/main.sample","range":span()}}]),
     );
     assert!(
         state(|s| s.answers.is_empty()),
@@ -788,7 +788,7 @@ fn workspace_symbols_wait_for_an_initializing_second_root_and_merge_both() {
         &mut c,
         second,
         sent("workspace/symbol")["id"].clone(),
-        json!([{"name":"two","kind":12,"location":{"uri":"file:///C:/second/main.go"}}]),
+        json!([{"name":"two","kind":12,"location":{"uri":"file:///C:/second/main.sample"}}]),
     );
     state(|s| match s.answers.last().unwrap() {
         Answer::Language(100, LanguageAnswer::WorkspaceSymbols(values)) => {
@@ -835,24 +835,24 @@ fn resolve_actions_lenses_and_hierarchies_keep_their_origin() {
             ProviderKind::CodeActionResolve,
             "codeAction/resolve",
             json!({"title":"fix","data":{"id":1}}),
-            json!({"title":"fix","command":{"command":"gopls.test"}}),
+            json!({"title":"fix","command":{"command":"server.test"}}),
         ),
         (
             ProviderKind::CodeLensResolve,
             "codeLens/resolve",
             json!({"range":span(),"data":{"id":2}}),
-            json!({"range":span(),"command":{"command":"gopls.test","title":"Run"}}),
+            json!({"range":span(),"command":{"command":"server.test","title":"Run"}}),
         ),
         (
             ProviderKind::CallHierarchy,
             "callHierarchy/incomingCalls",
-            json!({"name":"main","uri":"file:///C:/project/main.go","range":span(),"selectionRange":span(),"kind":12}),
-            json!([{"from":{"name":"main","uri":"file:///C:/project/main.go","range":span(),"selectionRange":span(),"kind":12},"fromRanges":[span()]}]),
+            json!({"name":"main","uri":"file:///C:/project/main.sample","range":span(),"selectionRange":span(),"kind":12}),
+            json!([{"from":{"name":"main","uri":"file:///C:/project/main.sample","range":span(),"selectionRange":span(),"kind":12},"fromRanges":[span()]}]),
         ),
         (
             ProviderKind::TypeHierarchy,
             "typeHierarchy/supertypes",
-            json!({"name":"Counter","uri":"file:///C:/project/main.go","range":span(),"selectionRange":span(),"kind":23}),
+            json!({"name":"Counter","uri":"file:///C:/project/main.sample","range":span(),"selectionRange":span(),"kind":23}),
             json!([]),
         ),
     ] {
@@ -954,14 +954,14 @@ fn status_progress_idle_shutdown_and_workspace_changes_follow_the_contract() {
     );
     assert_eq!(c.statuses["1:"].rank, 1);
     c.message(Inbound::WorkspaceFilesChanged(vec![
-        WorkspaceFileChange::Created("C:/project/new.go".into()),
-        WorkspaceFileChange::Renamed(("C:/project/a.go".into(), "C:/project/b.go".into())),
-        WorkspaceFileChange::Deleted("C:/project/old.go".into()),
+        WorkspaceFileChange::Created("C:/project/new.sample".into()),
+        WorkspaceFileChange::Renamed(("C:/project/a.sample".into(), "C:/project/b.sample".into())),
+        WorkspaceFileChange::Deleted("C:/project/old.sample".into()),
     ]))
     .unwrap();
     assert_eq!(
         sent("workspace/didRenameFiles")["params"]["files"][0]["newUri"],
-        "file:///C:/project/b.go"
+        "file:///C:/project/b.sample"
     );
     c.close(1).unwrap();
     let timer = c.sessions[&p].idle.unwrap();
@@ -1054,11 +1054,11 @@ fn publish_for(c: &mut Client, process: u64, id: u64, uri: &str, line: u64) {
 fn a_file_nobody_has_open_is_told_to_loog_as_a_finding_in_the_servers_units() {
     use crate::loog::service::findings::Encoding;
     let (mut c, p) = setup();
-    publish_for(&mut c, p, 1, "file:///C:/project/other.go", 4);
+    publish_for(&mut c, p, 1, "file:///C:/project/other.sample", 4);
     let key = c.sessions[&p].key.clone();
     state(|s| {
         assert!(s.diagnostics.is_empty(), "nothing goes the document way");
-        let (encoding, items) = &s.findings[&(key.clone(), "C:/project/other.go".to_owned())];
+        let (encoding, items) = &s.findings[&(key.clone(), "C:/project/other.sample".to_owned())];
         assert_eq!(*encoding, Encoding::Utf16);
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].start.line, items[0].start.character), (4, 3));
@@ -1072,7 +1072,7 @@ fn a_file_nobody_has_open_is_told_to_loog_as_a_finding_in_the_servers_units() {
         p,
         2,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/other.go","diagnostics":[]}),
+        json!({"uri":"file:///C:/project/other.sample","diagnostics":[]}),
     );
     state(|s| assert!(s.findings.is_empty()));
 }
@@ -1086,7 +1086,7 @@ fn an_open_file_keeps_its_findings_with_its_document() {
         p,
         1,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/main.go","version":version,"diagnostics":[{"range":span(),"message":"mine"}]}),
+        json!({"uri":"file:///C:/project/main.sample","version":version,"diagnostics":[{"range":span(),"message":"mine"}]}),
     );
     state(|s| {
         assert_eq!(s.diagnostics.len(), 1);
@@ -1098,7 +1098,7 @@ fn an_open_file_keeps_its_findings_with_its_document() {
         p,
         2,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/main.go","version":version+9,"diagnostics":[{"range":span(),"message":"stale"}]}),
+        json!({"uri":"file:///C:/project/main.sample","version":version+9,"diagnostics":[{"range":span(),"message":"stale"}]}),
     );
     state(|s| assert!(s.findings.is_empty()));
 }
@@ -1112,12 +1112,12 @@ fn closing_a_file_keeps_its_problems_and_stopping_the_server_takes_them_back() {
         p,
         1,
         "textDocument/publishDiagnostics",
-        json!({"uri":"file:///C:/project/main.go","version":version,"diagnostics":[{"range":span(),"message":"kept"}]}),
+        json!({"uri":"file:///C:/project/main.sample","version":version,"diagnostics":[{"range":span(),"message":"kept"}]}),
     );
     c.close(1).unwrap();
     let key = c.sessions[&p].key.clone();
     state(|s| {
-        let (_, items) = &s.findings[&(key.clone(), "C:/project/main.go".to_owned())];
+        let (_, items) = &s.findings[&(key.clone(), "C:/project/main.sample".to_owned())];
         assert_eq!(items[0].message, "kept");
     });
     c.message(Inbound::RootsChanged(vec![])).unwrap();
@@ -1160,7 +1160,7 @@ fn a_session_reports_its_state_and_one_line_and_is_withdrawn_with_the_client() {
                     rank,
                     detail: detail.into(),
                 },
-                vec!["C:/project/main.go".to_owned()],
+                vec!["C:/project/main.sample".to_owned()],
             ),
         )]))
     };
@@ -1180,7 +1180,7 @@ fn a_session_reports_its_state_and_one_line_and_is_withdrawn_with_the_client() {
             assert_eq!(report.detail.as_deref(), line);
             assert_eq!(
                 report.contexts.as_ref().unwrap(),
-                &["C:/project/main.go"],
+                &["C:/project/main.sample"],
                 "the report is about the document the session serves"
             );
         });
@@ -1200,16 +1200,16 @@ fn status_keeps_roots_independent_and_releases_only_closed_documents() {
     use crate::loog::service::status::State;
     let (mut client, first) = setup();
     state(|s| s.roots.push(root(2, "C:/other")));
-    let reference = doc(2, "C:/other/other.go", "package other\n");
+    let reference = doc(2, "C:/other/other.sample", "samples other\n");
     client.message(Inbound::DocumentOpened(reference)).unwrap();
     state(|s| {
         assert_eq!(s.reports.len(), 2);
         assert!(s.reports.values().any(|report| {
-            report.contexts.as_ref().unwrap() == &["C:/project/main.go"]
+            report.contexts.as_ref().unwrap() == &["C:/project/main.sample"]
                 && report.state == State::Ready
         }));
         assert!(s.reports.values().any(|report| {
-            report.contexts.as_ref().unwrap() == &["C:/other/other.go"]
+            report.contexts.as_ref().unwrap() == &["C:/other/other.sample"]
                 && matches!(report.state, State::Starting | State::Working)
         }));
     });
@@ -1223,11 +1223,11 @@ fn status_keeps_roots_independent_and_releases_only_closed_documents() {
         .unwrap();
     state(|s| {
         assert!(s.reports.values().any(|report| {
-            report.contexts.as_ref().unwrap() == &["C:/project/main.go"]
+            report.contexts.as_ref().unwrap() == &["C:/project/main.sample"]
                 && report.state == State::Error
         }));
         assert!(s.reports.values().any(|report| {
-            report.contexts.as_ref().unwrap() == &["C:/other/other.go"]
+            report.contexts.as_ref().unwrap() == &["C:/other/other.sample"]
                 && matches!(report.state, State::Starting | State::Working)
         }));
     });
@@ -1236,9 +1236,95 @@ fn status_keeps_roots_independent_and_releases_only_closed_documents() {
         assert_eq!(s.reports.len(), 1);
         assert_eq!(
             s.reports.values().next().unwrap().contexts.as_ref().unwrap(),
-            &["C:/other/other.go"]
+            &["C:/other/other.sample"]
         );
     });
     client.message(Inbound::Shutdown).unwrap();
     assert!(state(|s| s.reports.is_empty()));
+}
+
+#[test]
+fn an_outermost_project_and_a_file_fallback_differ_from_the_nearest_marker() {
+    let (mut c, _) = setup();
+    let reference = DocumentRef {
+        document: 7,
+        lifecycle: 1,
+        path: "C:/project/nested/src/lib.sample".into(),
+        language: "sample".into(),
+        variant: None,
+        version: 0,
+    };
+    state(|s| {
+        s.files.insert((1, "sample.toml".into()));
+        s.files.insert((1, "nested/sample.toml".into()));
+    });
+    c.config = Configuration {
+        languages: &["sample"],
+        program: "${extension}/server",
+        args: &[],
+        markers: &["sample.toml"],
+        outermost: true,
+        file_fallback: true,
+    };
+    assert_eq!(c.root(&reference).unwrap().1, "");
+    state(|s| s.files.clear());
+    assert_eq!(c.root(&reference).unwrap().1, "nested/src");
+    c.config = Configuration {
+        languages: &["sample"],
+        program: "${extension}/server",
+        args: &[],
+        markers: &["sample.toml", "sample.json"],
+        outermost: false,
+        file_fallback: false,
+    };
+    state(|s| {
+        s.files.insert((1, "sample.json".into()));
+        s.files.insert((1, "nested/sample.toml".into()));
+    });
+    assert_eq!(c.root(&reference).unwrap().1, "nested");
+}
+
+#[test]
+fn a_file_outside_every_folder_is_served_by_the_server_that_named_it() {
+    let (mut c, _) = setup();
+    let reference = |path: &str| DocumentRef {
+        document: 9,
+        lifecycle: 1,
+        path: path.into(),
+        language: "sample".into(),
+        variant: None,
+        version: 0,
+    };
+    let outside = "C:/registry/library/src/main.sample";
+    let other = "C:/registry/library/src/other.sample";
+    assert!(
+        c.root(&reference(outside)).is_err(),
+        "nothing names the file yet"
+    );
+    let process = c.session(&reference("C:/project/src/main.sample")).unwrap();
+    {
+        let session = &c.sessions[&process];
+        c.remember_outside(
+            session,
+            [
+                outside.to_owned(),
+                "C:/project/src/inside.sample".to_owned(),
+            ]
+            .into_iter(),
+        );
+    }
+    let (root, cwd, _) = c.root(&reference(outside)).unwrap();
+    assert_eq!(root.id, c.sessions[&process].root.id);
+    assert_eq!(cwd, c.sessions[&process].cwd);
+    assert!(c.root(&reference(other)).is_err(), "only named files");
+    assert_eq!(
+        c.outside.borrow().len(),
+        1,
+        "a file inside a folder is not remembered"
+    );
+    // The same server answers for it: no second process starts.
+    assert_eq!(c.session(&reference(outside)).unwrap(), process);
+    // The folder closing ends the answer.
+    state(|s| s.roots.clear());
+    assert!(c.root(&reference(outside)).is_err());
 }

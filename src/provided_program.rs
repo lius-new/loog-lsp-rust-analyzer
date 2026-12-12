@@ -3,26 +3,27 @@
 use super::*;
 
 pub(super) fn language<'a>(language: &'a str, variant: &str, uri: &str) -> &'a str {
-    match (language, variant) {
-        ("javascript", "jsx") => "javascriptreact",
-        ("typescript", "tsx") => "typescriptreact",
-        ("bash", _) => "shellscript",
-        ("objc", _) => "objective-c",
-        ("json", _)
-            if uri
-                .split(['?', '#'])
-                .next()
-                .unwrap_or("")
-                .rsplit('/')
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase()
-                .ends_with(".jsonc") =>
-        {
-            "jsonc"
-        }
-        _ => language,
-    }
+    language_in(crate::LANGUAGE_IDS, language, variant, uri)
+}
+
+/// The server's language id for a document of the server's own URI space: the name
+/// is the last segment of the URI before any query or fragment.
+fn language_in<'a>(
+    ids: &[crate::config::LanguageId],
+    language: &'a str,
+    variant: &str,
+    uri: &str,
+) -> &'a str {
+    crate::config::language_id_in(ids, language, Some(variant), |suffix| {
+        uri.split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .ends_with(&suffix.to_ascii_lowercase())
+    })
 }
 
 pub(super) fn command(
@@ -77,23 +78,25 @@ mod tests {
     use super::*;
     #[test]
     fn protocol_language_uses_variants_and_server_uris_without_native_paths() {
+        use crate::config::LanguageId;
+        let ids = [
+            LanguageId { language: "sample", variant: None, suffix: Some(".special"), id: "special" },
+            LanguageId { language: "sample", variant: Some("marked"), suffix: None, id: "sample-marked" },
+        ];
         assert_eq!(
-            language("json", "json", "file:///中文/SETTINGS.JSONC"),
-            "jsonc"
+            language_in(&ids, "sample", "sample", "file:///中文/FILE.SPECIAL"),
+            "special"
         );
         assert_eq!(
-            language("json", "json", "file:///a.json?name=.jsonc"),
-            "json"
+            language_in(&ids, "sample", "sample", "file:///a.sample?name=.special"),
+            "sample"
         );
         assert_eq!(
-            language("typescript", "tsx", "file:///x.tsx"),
-            "typescriptreact"
+            language_in(&ids, "sample", "marked", "file:///x.sample"),
+            "sample-marked"
         );
-        assert_eq!(
-            language("javascript", "jsx", "file:///x.jsx"),
-            "javascriptreact"
-        );
-        assert_eq!(language("rust", "rust", "opaque:///x"), "rust");
+        assert_eq!(language_in(&ids, "other", "marked", "opaque:///x"), "other");
+        assert_eq!(language_in(&[], "sample", "marked", "opaque:///x"), "sample");
     }
     fn settings(program: &str, args: Value) -> loog_language_workspace::Settings {
         std::sync::Arc::new(BTreeMap::from([
