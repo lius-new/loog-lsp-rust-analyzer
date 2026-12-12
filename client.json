@@ -1,0 +1,8 @@
+{
+  "languages": ["rust"],
+  "program": "${extension}/rust-analyzer",
+  "args": [],
+  "markers": ["Cargo.toml", "rust-project.json"],
+  "outermost": true,
+  "fileFallback": true
+}

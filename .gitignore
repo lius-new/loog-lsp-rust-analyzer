@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+.work/
+extension.wasm
+__pycache__/
+*.partial
+*.tmp
