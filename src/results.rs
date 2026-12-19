@@ -50,7 +50,13 @@ pub fn workspace_edit(
             .iter()
             .map(|v| FileTextEdit {
                 range: text.file_range(&v["range"]),
-                text: string(&v["newText"]),
+                // Snippet edits come only because capabilities.json declares
+                // `snippetTextEdit`; the host takes plain text.
+                text: if v["insertTextFormat"] == 2 {
+                    crate::snippet::plain(&string(&v["newText"]))
+                } else {
+                    string(&v["newText"])
+                },
             })
             .collect()
     };
@@ -260,6 +266,8 @@ pub fn action(
     Ok(ProviderAction {
         title: string(&value["title"]),
         kind: optional(&value["kind"]),
+        // rust-analyzer's `group`, sent once capabilities.json declares `codeActionGroup`.
+        group: optional(&value["group"]).filter(|g| !g.trim().is_empty()),
         preferred: value["isPreferred"] == true,
         disabled: optional(&value["disabled"]["reason"]),
         edit: if value["edit"].is_null() {

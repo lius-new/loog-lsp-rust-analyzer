@@ -79,6 +79,13 @@ pub fn parse(
                     return Err("Annotated edits are not supported".into());
                 }
                 let text = edit["newText"].as_str().ok_or("Invalid replacement text")?;
+                // Snippet edits arrive only because the client declared
+                // `snippetTextEdit`; the host takes plain text.
+                let text = if edit["insertTextFormat"] == 2 {
+                    std::borrow::Cow::Owned(crate::snippet::plain(text))
+                } else {
+                    std::borrow::Cow::Borrowed(text)
+                };
                 bytes += text.len();
                 if bytes > 512 * 1024 {
                     return Err("Rename edit payload exceeds its budget".into());

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Code actions that rust-analyzer groups, such as "Extract into...", are listed under one heading.
+- "Add `#[derive]`" is offered again: rust-analyzer only returns it to a client that accepts snippet edits. Its cursor and tab-stop positions are not applied.
+- Built against the Loog interface where a code action can name a group. Loog builds before that change do not load this version.
+
 ## 0.1.12
 
 - The extension no longer carries the code of other languages; what it does did not change.

@@ -15,7 +15,13 @@ fn label(value: &Value, limit: usize) -> Result<String, String> {
 fn metadata(value: &Value) -> Result<Action, String> {
     Ok(Action {
         title: label(&value["title"], 1024)?,
-        kind: value.get("kind").map(|v| label(v, 256)).transpose()?,
+        // rust-analyzer sends `""` for its "Generate" assists: no kind at all, not an
+        // invalid one. Treating it as invalid dropped those actions from the menu.
+        kind: value
+            .get("kind")
+            .filter(|v| !v.is_null() && v.as_str() != Some(""))
+            .map(|v| label(v, 256))
+            .transpose()?,
         preferred: value["isPreferred"] == true,
         disabled: value
             .get("disabled")
@@ -173,6 +179,33 @@ pub fn params(request: &ProviderRequest, doc: &Document) -> Result<Value, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actions_without_a_kind_are_still_offered() {
+        let key = completion::key(
+            1,
+            Process(1),
+            DocumentVersion {
+                document: 1,
+                lifecycle: 1,
+                version: 1,
+            },
+        );
+        let offered = offers(
+            &json!([
+                {"title":"Generate `new`","kind":""},
+                {"title":"Null kind","kind":null},
+                {"title":"Fix","kind":"quickfix"},
+                {"title":"","kind":"quickfix"}
+            ]),
+            &key,
+        )
+        .unwrap();
+        let titles: Vec<_> = offered.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(titles, ["Generate `new`", "Null kind", "Fix"]);
+        assert_eq!(offered[0].kind, None);
+        assert_eq!(offered[2].kind.as_deref(), Some("quickfix"));
+    }
+
     #[test]
     fn lazy_actions_and_commands_retain_resource_and_process_identity() {
         let stamp = DocumentVersion {

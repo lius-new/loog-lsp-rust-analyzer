@@ -14,6 +14,7 @@ mod protocol;
 #[cfg(feature = "environment")]
 mod provided;
 mod results;
+mod snippet;
 mod status;
 
 use std::cell::RefCell;

@@ -1096,6 +1096,9 @@ impl Client {
             if let Err(error) = session.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
                 "processId":null,"rootUri":session.root_uri,"workspaceFolders":[{"uri":session.root_uri,"name":doc.root.name}],
                 "capabilities":{"general":{"positionEncodings":["utf-8","utf-16"]},
+                    // rust-analyzer withholds assists that need snippets (e.g. `Add #[derive]`)
+                    // unless this is set. `snippet` flattens them to plain text.
+                    "experimental":{"snippetTextEdit":true},
                     "textDocument":{"publishDiagnostics":{"versionSupport":true},"diagnostic":{"dynamicRegistration":false},"rename":{"prepareSupport":true},
                         "codeAction":{"dataSupport":true,"isPreferredSupport":true,"disabledSupport":true,
                             "codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},

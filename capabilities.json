@@ -1,4 +1,8 @@
 {
+  "experimental": {
+    "codeActionGroup": true,
+    "snippetTextEdit": true
+  },
   "general": {
     "positionEncodings": [
       "utf-8",
