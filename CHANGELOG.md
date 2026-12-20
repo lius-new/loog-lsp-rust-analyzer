@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.13
 
 - Code actions that rust-analyzer groups, such as "Extract into...", are listed under one heading.
 - "Add `#[derive]`" is offered again: rust-analyzer only returns it to a client that accepts snippet edits.
