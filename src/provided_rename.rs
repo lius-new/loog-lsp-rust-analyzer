@@ -39,9 +39,13 @@ pub fn prepare(value: &Value, text: &Text) -> Result<Option<RenameTarget>, Strin
         default_behavior: value["defaultBehavior"] == true,
     }))
 }
+/// `snippets` keeps a snippet edit as the snippet it is, for the host to walk
+/// through; without it the edit is flattened to the plain text it expands to,
+/// which is all a rename or a server-initiated edit can use.
 pub fn parse(
     value: &Value,
     unit: ColumnUnit,
+    snippets: bool,
     mut version: impl FnMut(&str, Option<i64>) -> Result<Option<DocumentVersion>, String>,
 ) -> Result<Vec<Document>, String> {
     if value.is_null() {
@@ -80,8 +84,9 @@ pub fn parse(
                 }
                 let text = edit["newText"].as_str().ok_or("Invalid replacement text")?;
                 // Snippet edits arrive only because the client declared
-                // `snippetTextEdit`; the host takes plain text.
-                let text = if edit["insertTextFormat"] == 2 {
+                // `snippetTextEdit`.
+                let snippet = edit["insertTextFormat"] == 2 && snippets;
+                let text = if edit["insertTextFormat"] == 2 && !snippets {
                     std::borrow::Cow::Owned(crate::snippet::plain(text))
                 } else {
                     std::borrow::Cow::Borrowed(text)
@@ -94,6 +99,7 @@ pub fn parse(
                 Ok(ResourceTextEdit {
                     range,
                     new_text: text.into(),
+                    snippet,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -182,6 +188,30 @@ mod tests {
         json!({"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":4}},"newText":"值"})
     }
     #[test]
+    fn snippet_edits_stay_snippets_only_when_asked_and_are_plain_text_otherwise() {
+        let mut snippet = edit();
+        snippet["newText"] = json!("dbg!(${1:x})$0");
+        snippet["insertTextFormat"] = json!(2);
+        let value = json!({"documentChanges":[{"textDocument":{"uri":"file:///a.rs","version":null},"edits":[snippet,edit()]}]});
+        let docs = |snippets| {
+            parse(&value, ColumnUnit::Utf16, snippets, |_, _| Ok(None))
+                .unwrap()
+                .remove(0)
+                .edits
+        };
+        let kept = docs(true);
+        assert_eq!(
+            (kept[0].new_text.as_str(), kept[0].snippet),
+            ("dbg!(${1:x})$0", true)
+        );
+        assert!(!kept[1].snippet, "an edit that is not a snippet never is one");
+        let flat = docs(false);
+        assert_eq!(
+            (flat[0].new_text.as_str(), flat[0].snippet),
+            ("dbg!(x)", false)
+        );
+    }
+    #[test]
     fn rename_preserves_uri_units_versions_and_rejects_unsupported_operations_atomically() {
         let stamp = DocumentVersion {
             document: 4,
@@ -191,7 +221,7 @@ mod tests {
         let uri = "file:///work/a%5C%E4%B8%AD.rs";
         let value =
             json!({"documentChanges":[{"textDocument":{"uri":uri,"version":17},"edits":[edit()]}]});
-        let docs = parse(&value, ColumnUnit::Utf16, |found, v| {
+        let docs = parse(&value, ColumnUnit::Utf16, false, |found, v| {
             assert_eq!(found, uri);
             assert_eq!(v, Some(17));
             Ok(Some(stamp))
@@ -205,17 +235,17 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(json!({"kind":"create","uri":"file:///other"}));
-        assert!(parse(&bad, ColumnUnit::Utf16, |_, _| Ok(None)).is_err());
-        assert!(parse(&value, ColumnUnit::Utf16, |_, _| Err("stale".into())).is_err());
+        assert!(parse(&bad, ColumnUnit::Utf16, false, |_, _| Ok(None)).is_err());
+        assert!(parse(&value, ColumnUnit::Utf16, false, |_, _| Err("stale".into())).is_err());
         let mut bad = value.clone();
         bad["documentChanges"][0]["edits"][0]["annotationId"] = json!("confirmation");
-        assert!(parse(&bad, ColumnUnit::Utf16, |_, _| Ok(None)).is_err());
+        assert!(parse(&bad, ColumnUnit::Utf16, false, |_, _| Ok(None)).is_err());
         let mut bad = value.clone();
         bad["changes"] = json!({});
-        assert!(parse(&bad, ColumnUnit::Utf16, |_, _| Ok(None)).is_err());
+        assert!(parse(&bad, ColumnUnit::Utf16, false, |_, _| Ok(None)).is_err());
         let mut bad = value.clone();
         bad["documentChanges"][0]["edits"] = json!(vec![edit(); 1025]);
-        assert!(parse(&bad, ColumnUnit::Utf16, |_, _| Ok(None)).is_err());
+        assert!(parse(&bad, ColumnUnit::Utf16, false, |_, _| Ok(None)).is_err());
         let text = Text::new("中😀x", ColumnUnit::Utf16);
         assert_eq!(
             prepare(&edit()["range"], &text)

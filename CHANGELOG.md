@@ -3,8 +3,9 @@
 ## Unreleased
 
 - Code actions that rust-analyzer groups, such as "Extract into...", are listed under one heading.
-- "Add `#[derive]`" is offered again: rust-analyzer only returns it to a client that accepts snippet edits. Its cursor and tab-stop positions are not applied.
-- Built against the Loog interface where a code action can name a group. Loog builds before that change do not load this version.
+- "Add `#[derive]`" is offered again: rust-analyzer only returns it to a client that accepts snippet edits.
+- Code actions that insert a snippet, such as "Generate impl", put the caret on its first tab stop and Tab moves to the next, instead of dropping the stops.
+- Built against the Loog interface where a code action can name a group and a text edit can be a snippet. Loog builds before that change do not load this version.
 
 ## 0.1.12
 

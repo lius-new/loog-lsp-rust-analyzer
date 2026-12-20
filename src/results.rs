@@ -51,12 +51,9 @@ pub fn workspace_edit(
             .map(|v| FileTextEdit {
                 range: text.file_range(&v["range"]),
                 // Snippet edits come only because capabilities.json declares
-                // `snippetTextEdit`; the host takes plain text.
-                text: if v["insertTextFormat"] == 2 {
-                    crate::snippet::plain(&string(&v["newText"]))
-                } else {
-                    string(&v["newText"])
-                },
+                // `snippetTextEdit`; the host expands them and walks their stops.
+                text: string(&v["newText"]),
+                snippet: v["insertTextFormat"] == 2,
             })
             .collect()
     };

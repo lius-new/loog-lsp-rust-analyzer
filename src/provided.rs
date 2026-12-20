@@ -768,7 +768,8 @@ impl Client {
             if self.edits.len() >= 4 {
                 return Err("Too many proposals awaiting URI mapping".into());
             }
-            let documents = rename::parse(&raw["edit"], session.unit, |uri, version| {
+            // A resolved code action keeps its snippets: the host walks their stops.
+            let documents = rename::parse(&raw["edit"], session.unit, true, |uri, version| {
                 let open = session.documents.values().find(|d| d.uri == uri && d.sent);
                 match (open, version) {
                     (Some(doc), version)
@@ -1226,7 +1227,7 @@ impl Client {
                             .get("edit")
                             .filter(|v| v.is_object())
                             .ok_or("Missing workspace edit object")?;
-                        let documents = rename::parse(proposal, session.unit, |uri, version| {
+                        let documents = rename::parse(proposal, session.unit, false, |uri, version| {
                             let open = session.documents.values().find(|d| d.uri == uri && d.sent);
                             match (open, version) {
                                 (Some(doc), version)
@@ -1463,7 +1464,7 @@ impl Client {
                             return Err("Too many rename proposals awaiting URI mapping".into());
                         }
                         let documents =
-                            rename::parse(&value["result"], session.unit, |uri, version| {
+                            rename::parse(&value["result"], session.unit, false, |uri, version| {
                                 let open =
                                     session.documents.values().find(|d| d.uri == uri && d.sent);
                                 match (open, version) {
